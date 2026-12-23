@@ -6,7 +6,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-13   # standard free runner; macos-14 was routing to an unsupported XL runner
     steps:
       - uses: actions/checkout@v4
 
