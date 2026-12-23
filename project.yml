@@ -1,0 +1,37 @@
+name: Sideband
+options:
+  bundleIdPrefix: com.rohanmatta
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Sideband:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rohanmatta.sideband
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: "NO"
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Sideband
+        UILaunchScreen: {}
+        UIBackgroundModes: [bluetooth-central]
+        NSBluetoothAlwaysUsageDescription: "Sideband reads your band's heart-rate broadcast over Bluetooth to show and log it on your phone."
+schemes:
+  Sideband:
+    build:
+      targets:
+        Sideband: all
+    run:
+      config: Debug
+    archive:
+      config: Release

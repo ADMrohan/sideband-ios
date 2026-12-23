@@ -1,0 +1,12 @@
+# XcodeGen generates this from project.yml
+Sideband.xcodeproj/
+# generated Info.plist (XcodeGen writes it at build time)
+Sources/Info.plist
+
+# build output
+build/
+DerivedData/
+*.ipa
+Payload/
+
+.DS_Store
