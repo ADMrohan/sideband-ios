@@ -6,7 +6,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-13   # standard free runner; macos-14 was routing to an unsupported XL runner
+    runs-on: macos-15   # macos-13 was removed and macos-14 is being retired; macos-15 is current
     steps:
       - uses: actions/checkout@v4
 
