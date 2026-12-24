@@ -43,7 +43,7 @@ A paid Apple Developer account ($99/year) gives 1-year certs instead of the
 
 ## Notes
 
-- Bundle id is `com.rohanmatta.sideband` (change it in `project.yml` if you like).
+- Bundle id is `com.rohanmatta.sideband`.
 - Background capture uses the `bluetooth-central` background mode and
   CoreBluetooth state restoration, so iOS keeps the connection alive and
   relaunches the app for Bluetooth events. iOS still throttles background work,
