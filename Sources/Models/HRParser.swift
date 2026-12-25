@@ -1,42 +1,36 @@
 import Foundation
 
-struct HRReading {
-    let hr: Int
-    let rr: [Double]   // milliseconds
-}
-
-// Parse the standard BLE Heart Rate Measurement characteristic (0x2A37).
+// Parses the standard BLE Heart Rate Measurement characteristic (0x2A37).
 enum HRParser {
-    static func parse(_ data: Data) -> HRReading {
+    struct Reading {
+        let hr: Int
+        let rr: [Double]   // RR intervals in milliseconds
+    }
+
+    static func parse(_ data: Data) -> Reading? {
+        guard data.count >= 2 else { return nil }
         let bytes = [UInt8](data)
-        guard let flags = bytes.first else { return HRReading(hr: 0, rr: []) }
-
+        let flags = bytes[0]
         let hr16 = (flags & 0x01) != 0
-        let energyPresent = (flags & 0x08) != 0
         let rrPresent = (flags & 0x10) != 0
-
-        var i = 1
-        var hr = 0
+        var idx = 1
+        let hr: Int
         if hr16 {
-            if bytes.count >= i + 2 {
-                hr = Int(bytes[i]) | (Int(bytes[i + 1]) << 8)
-                i += 2
-            }
-        } else if bytes.count > i {
-            hr = Int(bytes[i])
-            i += 1
+            guard bytes.count >= idx + 2 else { return nil }
+            hr = Int(bytes[idx]) | (Int(bytes[idx + 1]) << 8)
+            idx += 2
+        } else {
+            hr = Int(bytes[idx])
+            idx += 1
         }
-
-        if energyPresent { i += 2 }
-
         var rr: [Double] = []
         if rrPresent {
-            while i + 2 <= bytes.count {
-                let raw = Int(bytes[i]) | (Int(bytes[i + 1]) << 8)
-                i += 2
-                rr.append(Double(raw) / 1024.0 * 1000.0)
+            while idx + 1 < bytes.count {
+                let raw = Int(bytes[idx]) | (Int(bytes[idx + 1]) << 8)
+                rr.append(Double(raw) / 1024.0 * 1000.0) // 1/1024s -> ms
+                idx += 2
             }
         }
-        return HRReading(hr: hr, rr: rr)
+        return Reading(hr: hr, rr: rr)
     }
 }

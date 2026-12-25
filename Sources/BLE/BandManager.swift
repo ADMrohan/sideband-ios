@@ -1,128 +1,191 @@
 import Foundation
 import CoreBluetooth
+import UserNotifications
 
-// Connects to the WHOOP band over BLE and streams the standard Heart Rate
-// broadcast (0x2A37) plus battery (0x2A19), writing every sample to the local DB.
 final class BandManager: NSObject, ObservableObject {
     @Published var hr: Int = 0
     @Published var battery: Int = -1
+    @Published var resting: Int = 0
     @Published var connected: Bool = false
-    @Published var statusText: String = "Starting…"
-    @Published var activeWorkoutId: Int?
+    @Published var scanning: Bool = false
+    @Published var discovered: [CBPeripheral] = []
+    @Published var activeDeviceId: String?
+    @Published var activeDeviceName: String = ""
+    @Published var currentWorkoutId: Int64?
+    @Published var currentWorkoutLabel: String?
 
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
+    private var lowBatteryNotified = false
 
     private let hrService = CBUUID(string: "180D")
     private let hrChar = CBUUID(string: "2A37")
-    private let batService = CBUUID(string: "180F")
-    private let batChar = CBUUID(string: "2A19")
+    private let batteryService = CBUUID(string: "180F")
+    private let batteryChar = CBUUID(string: "2A19")
+
+    // Settings
+    private var lowBattAlerts: Bool { (UserDefaults.standard.object(forKey: "lowBattAlerts") as? Bool) ?? true }
+    private var lowBattThreshold: Int { UserDefaults.standard.object(forKey: "lowBattThreshold") as? Int ?? 15 }
 
     override init() {
         super.init()
-        central = CBCentralManager(
-            delegate: self, queue: nil,
+        activeDeviceId = UserDefaults.standard.string(forKey: "activeDeviceId")
+        central = CBCentralManager(delegate: self, queue: nil,
             options: [CBCentralManagerOptionRestoreIdentifierKey: "sideband.central"])
+        refreshResting()
     }
 
-    func startScan() {
+    // MARK: - Public
+
+    func scan() {
         guard central.state == .poweredOn else { return }
-        statusText = "Scanning…"
+        discovered.removeAll()
+        scanning = true
         central.scanForPeripherals(withServices: [hrService], options: nil)
     }
 
+    func stopScan() {
+        scanning = false
+        central.stopScan()
+    }
+
+    func connect(_ p: CBPeripheral) {
+        stopScan()
+        peripheral = p
+        p.delegate = self
+        central.connect(p, options: nil)
+    }
+
+    func connectSaved(id: String) {
+        guard let uuid = UUID(uuidString: id) else { return }
+        let known = central.retrievePeripherals(withIdentifiers: [uuid])
+        if let p = known.first {
+            activeDeviceId = id
+            UserDefaults.standard.set(id, forKey: "activeDeviceId")
+            connect(p)
+        }
+    }
+
+    func disconnect() {
+        if let p = peripheral { central.cancelPeripheralConnection(p) }
+        connected = false
+    }
+
     func startWorkout(label: String) {
-        activeWorkoutId = Database.shared.startWorkout(label: label)
+        guard let dev = activeDeviceId else { return }
+        let id = Database.shared.startWorkout(label: label, deviceId: dev)
+        currentWorkoutId = id
+        currentWorkoutLabel = label
     }
 
     func stopWorkout() {
-        if let id = activeWorkoutId { Database.shared.stopWorkout(id: id) }
-        activeWorkoutId = nil
+        if let id = currentWorkoutId { Database.shared.stopWorkout(id: id) }
+        currentWorkoutId = nil
+        currentWorkoutLabel = nil
+    }
+
+    func refreshResting() {
+        resting = Database.shared.restingHR(deviceId: activeDeviceId)
+    }
+
+    // MARK: - Internal
+
+    private func handleSample(hr: Int, rr: Double?) {
+        guard let dev = activeDeviceId else { return }
+        DispatchQueue.main.async { self.hr = hr }
+        Database.shared.addSample(ts: Date().timeIntervalSince1970, hr: hr, rr: rr,
+                                  deviceId: dev, workoutId: currentWorkoutId)
+    }
+
+    private func handleBattery(_ level: Int) {
+        guard let dev = activeDeviceId else { return }
+        DispatchQueue.main.async { self.battery = level }
+        Database.shared.addBattery(ts: Date().timeIntervalSince1970, level: level, deviceId: dev)
+        if level >= 20 { lowBatteryNotified = false }
+        if level < lowBattThreshold, lowBattAlerts, !lowBatteryNotified {
+            lowBatteryNotified = true
+            notifyLowBattery(level)
+        }
+    }
+
+    private func notifyLowBattery(_ level: Int) {
+        let c = UNMutableNotificationContent()
+        c.title = "Band battery low"
+        c.body = "\(activeDeviceName.isEmpty ? "Your band" : activeDeviceName) is at \(level)%. Charge it soon."
+        c.sound = .default
+        let req = UNNotificationRequest(identifier: "lowbatt", content: c, trigger: nil)
+        UNUserNotificationCenter.current().add(req)
+    }
+
+    private func saveProfile(_ p: CBPeripheral) {
+        let id = p.identifier.uuidString
+        let name = p.name ?? "Heart-rate band"
+        Database.shared.upsertDevice(id: id, name: name)
+        activeDeviceId = id
+        activeDeviceName = name
+        UserDefaults.standard.set(id, forKey: "activeDeviceId")
     }
 }
 
-extension BandManager: CBCentralManagerDelegate, CBPeripheralDelegate {
-    func centralManagerDidUpdateState(_ c: CBCentralManager) {
-        switch c.state {
-        case .poweredOn:
-            if let p = peripheral { c.connect(p, options: nil) } else { startScan() }
-        case .poweredOff:
-            setStatus("Bluetooth off", connected: false)
-        default:
-            setStatus("Bluetooth unavailable", connected: false)
+// MARK: - CBCentralManagerDelegate
+
+extension BandManager: CBCentralManagerDelegate {
+    func centralManagerDidUpdateState(_ cm: CBCentralManager) {
+        if cm.state == .poweredOn, let id = activeDeviceId, peripheral == nil {
+            connectSaved(id: id)
         }
     }
 
-    func centralManager(_ c: CBCentralManager, willRestoreState dict: [String: Any]) {
-        if let ps = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral],
-           let p = ps.first {
+    func centralManager(_ cm: CBCentralManager, willRestoreState dict: [String: Any]) {
+        if let ps = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral], let p = ps.first {
             peripheral = p
             p.delegate = self
         }
     }
 
-    func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral,
-                        advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        let name = p.name
-            ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String)
-            ?? ""
-        if name.uppercased().contains("WHOOP") {
-            peripheral = p
-            p.delegate = self
-            c.stopScan()
-            c.connect(p, options: nil)
-            setStatus("Connecting to \(name)…", connected: false)
+    func centralManager(_ cm: CBCentralManager, didDiscover p: CBPeripheral,
+                        advertisementData: [String: Any], rssi: NSNumber) {
+        if !discovered.contains(where: { $0.identifier == p.identifier }) {
+            DispatchQueue.main.async { self.discovered.append(p) }
         }
     }
 
-    func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
-        setStatus("Connected", connected: true)
-        p.discoverServices([hrService, batService])
+    func centralManager(_ cm: CBCentralManager, didConnect p: CBPeripheral) {
+        DispatchQueue.main.async { self.connected = true }
+        saveProfile(p)
+        p.discoverServices([hrService, batteryService])
     }
 
-    func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
-        setStatus("Retrying…", connected: false)
-        c.connect(p, options: nil)
+    func centralManager(_ cm: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        DispatchQueue.main.async { self.connected = false }
+        // Try to reconnect to the saved band.
+        if let id = activeDeviceId { connectSaved(id: id) }
     }
+}
 
-    func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
-        setStatus("Reconnecting…", connected: false)
-        c.connect(p, options: nil)   // persistent auto-reconnect
-    }
+// MARK: - CBPeripheralDelegate
 
+extension BandManager: CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
         for s in p.services ?? [] {
             if s.uuid == hrService { p.discoverCharacteristics([hrChar], for: s) }
-            if s.uuid == batService { p.discoverCharacteristics([batChar], for: s) }
+            if s.uuid == batteryService { p.discoverCharacteristics([batteryChar], for: s) }
         }
     }
 
-    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        for ch in service.characteristics ?? [] {
-            if ch.uuid == hrChar { p.setNotifyValue(true, for: ch) }
-            if ch.uuid == batChar {
-                p.setNotifyValue(true, for: ch)
-                p.readValue(for: ch)
-            }
+    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
+        for c in s.characteristics ?? [] {
+            if c.uuid == hrChar { p.setNotifyValue(true, for: c) }
+            if c.uuid == batteryChar { p.setNotifyValue(true, for: c); p.readValue(for: c) }
         }
     }
 
-    func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
-        guard let data = ch.value else { return }
-        if ch.uuid == hrChar {
-            let r = HRParser.parse(data)
-            Database.shared.addSample(ts: Date().timeIntervalSince1970,
-                                      hr: r.hr, rr: r.rr, workoutId: activeWorkoutId)
-            DispatchQueue.main.async { self.hr = r.hr }
-        } else if ch.uuid == batChar, let b = data.first {
-            DispatchQueue.main.async { self.battery = Int(b) }
-        }
-    }
-
-    private func setStatus(_ text: String, connected: Bool) {
-        DispatchQueue.main.async {
-            self.statusText = text
-            self.connected = connected
+    func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        guard let data = c.value else { return }
+        if c.uuid == hrChar, let r = HRParser.parse(data) {
+            handleSample(hr: r.hr, rr: r.rr.first)
+        } else if c.uuid == batteryChar, let b = data.first {
+            handleBattery(Int(b))
         }
     }
 }

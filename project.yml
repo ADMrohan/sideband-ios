@@ -6,26 +6,37 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "2"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
 targets:
   Sideband:
     type: application
     platform: iOS
     sources:
-      - path: Sources
+      - Sources
+      - Resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rohanmatta.sideband
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
-        GENERATE_INFOPLIST_FILE: "NO"
     info:
-      path: Sources/Info.plist
+      path: Sideband-Info.plist
       properties:
         CFBundleDisplayName: Sideband
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "2"
+        UIBackgroundModes:
+          - bluetooth-central
+        NSBluetoothAlwaysUsageDescription: "Sideband reads your heart-rate band over Bluetooth to show live HR, battery and trends."
         UILaunchScreen: {}
-        UIBackgroundModes: [bluetooth-central]
-        NSBluetoothAlwaysUsageDescription: "Sideband reads your band's heart-rate broadcast over Bluetooth to show and log it on your phone."
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
 schemes:
   Sideband:
     build:
@@ -33,5 +44,3 @@ schemes:
         Sideband: all
     run:
       config: Debug
-    archive:
-      config: Release

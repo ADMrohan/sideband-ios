@@ -1,48 +1,35 @@
 import SwiftUI
-import Charts
 
 struct HistoryView: View {
+    @EnvironmentObject var band: BandManager
+    @State private var range: ChartRange = .w1
     @State private var points: [HRPoint] = []
-    @State private var hours: Double = 24
-
-    private let ranges: [(String, Double)] = [
-        ("24h", 24), ("3d", 72), ("1w", 168), ("1m", 720), ("3m", 2160)
-    ]
+    @State private var stats: (avg: Int, max: Int) = (0, 0)
 
     var body: some View {
-        NavigationView {
-            VStack {
-                Picker("Range", selection: $hours) {
-                    ForEach(ranges, id: \.1) { r in
-                        Text(r.0).tag(r.1)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("History").font(.title3.weight(.semibold)).padding(.top, 10)
+                Text("Heart rate over time").font(.footnote).foregroundColor(.gray)
 
-                if points.isEmpty {
-                    Spacer()
-                    Text("No data yet").foregroundStyle(.secondary)
-                    Spacer()
-                } else {
-                    Chart(points) { p in
-                        LineMark(x: .value("Time", p.date), y: .value("HR", p.hr))
-                            .foregroundStyle(.cyan)
-                    }
-                    // cap the number of x-axis labels so they don't crowd on wide ranges
-                    .chartXAxis {
-                        AxisMarks(values: .automatic(desiredCount: 5))
-                    }
-                    .padding()
+                RangeSelector(range: $range).padding(.top, 14)
+                HRLineChart(points: points, height: 220).padding(.top, 8)
+
+                HStack(spacing: 12) {
+                    StatTile(value: stats.avg > 0 ? "\(stats.avg)" : "—", label: "Avg bpm", color: Color(white: 0.85))
+                    StatTile(value: stats.max > 0 ? "\(stats.max)" : "—", label: "Max", color: Color(white: 0.85))
                 }
+                .padding(.top, 14)
+                Spacer(minLength: 20)
             }
-            .navigationTitle("History")
-            .onAppear(perform: reload)
-            .onChange(of: hours) { _ in reload() }
+            .padding(.horizontal, 18)
         }
+        .onAppear { reload() }
+        .onChange(of: range) { _ in reload() }
     }
 
     private func reload() {
-        points = Database.shared.history(sinceHoursAgo: hours)
+        points = Database.shared.history(deviceId: band.activeDeviceId, range: range)
+        stats = Database.shared.avgMax(deviceId: band.activeDeviceId, range: range)
     }
 }

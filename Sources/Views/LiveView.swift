@@ -2,40 +2,46 @@ import SwiftUI
 
 struct LiveView: View {
     @EnvironmentObject var band: BandManager
-    @State private var resting: Int?
+    @State private var range: ChartRange = .h24
+    @State private var points: [HRPoint] = []
+    private let timer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        NavigationView {
-            VStack(spacing: 28) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(band.connected ? Color.green : Color.red)
-                        .frame(width: 10, height: 10)
-                    Text(band.statusText).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Circle().fill(band.connected ? Color.green : Color.gray).frame(width: 9, height: 9)
+                    Text(band.connected ? "Live" : "Offline")
+                        .foregroundColor(band.connected ? .green : .gray)
+                }
+                .font(.subheadline).padding(.top, 12)
+
+                Text("\(band.hr)")
+                    .font(.system(size: 72, weight: .semibold))
+                    .foregroundColor(.white)
+                Text("bpm").foregroundColor(.gray).padding(.bottom, 16)
+
+                HStack(spacing: 12) {
+                    StatTile(value: band.battery >= 0 ? "\(band.battery)%" : "—",
+                             label: "Battery",
+                             color: band.battery >= 0 ? Color.battery(band.battery) : .gray)
+                    StatTile(value: band.resting > 0 ? "\(band.resting)" : "—",
+                             label: "Resting",
+                             color: band.resting > 0 ? Color.resting(band.resting) : .gray)
                 }
 
-                VStack(spacing: 0) {
-                    Text("\(band.hr)").font(.system(size: 88, weight: .bold))
-                    Text("bpm").font(.title3).foregroundStyle(.secondary)
-                }
-
-                HStack(spacing: 44) {
-                    stat("Battery", band.battery >= 0 ? "\(band.battery)%" : "--")
-                    stat("Resting", resting.map { "\($0)" } ?? "--")
-                }
-                Spacer()
+                RangeSelector(range: $range).padding(.top, 16)
+                HRLineChart(points: points).padding(.top, 8)
+                Spacer(minLength: 20)
             }
-            .padding(.top, 40)
-            .padding()
-            .navigationTitle("Sideband")
-            .onAppear { resting = Database.shared.restingHRToday() }
+            .padding(.horizontal, 18)
         }
+        .onAppear { reload() }
+        .onChange(of: range) { _ in reload() }
+        .onReceive(timer) { _ in reload(); band.refreshResting() }
     }
 
-    private func stat(_ label: String, _ value: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value).font(.title2).bold()
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
+    private func reload() {
+        points = Database.shared.history(deviceId: band.activeDeviceId, range: range)
     }
 }
