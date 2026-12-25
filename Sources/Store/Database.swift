@@ -23,6 +23,7 @@ final class Database {
     }
 
     private func migrate() {
+        // Create tables if the database is new.
         exec("""
         CREATE TABLE IF NOT EXISTS devices(
             id TEXT PRIMARY KEY, name TEXT, created_at REAL);
@@ -34,9 +35,28 @@ final class Database {
         CREATE TABLE IF NOT EXISTS workouts(
             id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT, started_at REAL,
             ended_at REAL, device_id TEXT, note TEXT);
-        CREATE INDEX IF NOT EXISTS ix_hr_ts ON hr_samples(device_id, ts);
-        CREATE INDEX IF NOT EXISTS ix_bat_ts ON battery_log(device_id, ts);
         """)
+
+        // Self-healing migration: add any columns an OLDER build's tables are
+        // missing. CREATE TABLE IF NOT EXISTS leaves an existing table untouched,
+        // so without this an upgraded app would insert into columns that don't
+        // exist and every write would silently fail. Errors here are expected and
+        // ignored when the column is already present.
+        for alter in [
+            "ALTER TABLE hr_samples ADD COLUMN rr REAL;",
+            "ALTER TABLE hr_samples ADD COLUMN device_id TEXT;",
+            "ALTER TABLE hr_samples ADD COLUMN workout_id INTEGER;",
+            "ALTER TABLE battery_log ADD COLUMN device_id TEXT;",
+            "ALTER TABLE workouts ADD COLUMN ended_at REAL;",
+            "ALTER TABLE workouts ADD COLUMN device_id TEXT;",
+            "ALTER TABLE workouts ADD COLUMN note TEXT;"
+        ] {
+            exec(alter)
+        }
+
+        // Indexes last, so they reference columns that now exist.
+        exec("CREATE INDEX IF NOT EXISTS ix_hr_ts ON hr_samples(device_id, ts);")
+        exec("CREATE INDEX IF NOT EXISTS ix_bat_ts ON battery_log(device_id, ts);")
     }
 
     // MARK: - Devices
