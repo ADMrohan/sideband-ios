@@ -90,11 +90,19 @@ final class BandManager: NSObject, ObservableObject {
 
     // MARK: - Internal
 
-    private func handleSample(hr: Int, rr: Double?) {
+    private func handleReading(_ r: HRParser.Reading) {
         guard let dev = activeDeviceId else { return }
-        DispatchQueue.main.async { self.hr = hr }
-        Database.shared.addSample(ts: Date().timeIntervalSince1970, hr: hr, rr: rr,
-                                  deviceId: dev, workoutId: currentWorkoutId)
+        DispatchQueue.main.async { self.hr = r.hr }
+        let ts = Date().timeIntervalSince1970
+        if r.rr.isEmpty {
+            Database.shared.addSample(ts: ts, hr: r.hr, rr: nil, deviceId: dev, workoutId: currentWorkoutId)
+        } else {
+            // Store EVERY R-R interval in the packet (not just the first), so the
+            // overnight coverage test is trustworthy and multi-RR packets are visible.
+            for rr in r.rr {
+                Database.shared.addSample(ts: ts, hr: r.hr, rr: rr, deviceId: dev, workoutId: currentWorkoutId)
+            }
+        }
     }
 
     private func handleBattery(_ level: Int) {
@@ -183,7 +191,7 @@ extension BandManager: CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         guard let data = c.value else { return }
         if c.uuid == hrChar, let r = HRParser.parse(data) {
-            handleSample(hr: r.hr, rr: r.rr.first)
+            handleReading(r)
         } else if c.uuid == batteryChar, let b = data.first {
             handleBattery(Int(b))
         }
