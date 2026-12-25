@@ -40,6 +40,15 @@ final class BandManager: NSObject, ObservableObject {
     func scan() {
         guard central.state == .poweredOn else { return }
         discovered.removeAll()
+        // A band already connected to iOS does NOT advertise, so it never shows up
+        // in a scan. Pull those directly first.
+        let already = central.retrieveConnectedPeripherals(withServices: [hrService])
+        for p in already { discovered.append(p) }
+        // If exactly one HR band is already connected and we're not attached, grab it.
+        if !connected, already.count == 1 {
+            connect(already[0])
+            return
+        }
         scanning = true
         central.scanForPeripherals(withServices: [hrService], options: nil)
     }
@@ -139,7 +148,13 @@ final class BandManager: NSObject, ObservableObject {
 
 extension BandManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ cm: CBCentralManager) {
-        if cm.state == .poweredOn, let id = activeDeviceId, peripheral == nil {
+        guard cm.state == .poweredOn else { return }
+        // Prefer a band already connected to iOS (a scan can't see those). Match the
+        // saved profile if present, otherwise take the only HR band that's connected.
+        let already = cm.retrieveConnectedPeripherals(withServices: [hrService])
+        if let p = already.first(where: { $0.identifier.uuidString == activeDeviceId }) ?? already.first {
+            connect(p)
+        } else if let id = activeDeviceId, peripheral == nil {
             connectSaved(id: id)
         }
     }

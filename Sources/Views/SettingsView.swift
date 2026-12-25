@@ -35,8 +35,12 @@ struct SettingsView: View {
                 }
 
                 row("Max HR (zones)") {
-                    Stepper("\(maxHR)", value: $maxHR, in: 120...220, step: 1).labelsHidden()
-                        .overlay(Text("\(maxHR)").foregroundColor(.gray), alignment: .leading)
+                    HStack(spacing: 10) {
+                        Text("\(maxHR)").foregroundColor(.gray)
+                        Stepper("", value: $maxHR, in: 120...220, step: 1)
+                            .labelsHidden()
+                            .fixedSize()
+                    }
                 }
                 toggleRow("Overnight capture", $overnight)
                 toggleRow("Low-battery alert", $lowBattAlerts)
